@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>January Course Planner</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#152539;font:16px/1.45 system-ui,sans-serif}.wrap{max-width:1320px;margin:auto;padding:0 24px}header{background:#152a42;color:white;border-bottom:5px solid #cf7664;padding:32px 0}header p:first-child{letter-spacing:.15em;color:#f4b2a3;font-size:.85rem;font-weight:700}h1,h2,p{margin:0}h1{font:700 clamp(2rem,5vw,3.5rem)/1.2 Georgia,serif;margin:7px 0}h2{font-size:1.22rem}.toolbar,.actions,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.toolbar{justify-content:space-between;margin:26px 0 15px}.toolbar p,.foot{color:#43556a}.layout{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(290px,1fr);gap:16px;align-items:start}.panel{background:white;border:1px solid #d7e0ea;border-radius:12px;padding:14px}aside{display:grid;gap:14px}nav{justify-content:space-between;margin-bottom:12px}button{font:inherit;color:inherit;background:white;border:1px solid #a9b8ca;border-radius:7px;padding:7px 11px;cursor:pointer}button:hover{background:#edf2fa}.primary{background:#173a5e;color:white;border-color:#173a5e}.primary:hover{background:#26527f}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.weekday{text-align:center;font-weight:650;font-size:.85rem}.date{min-height:80px;text-align:left;padding:5px;display:flex;flex-direction:column;gap:2px;border-color:#e0e6ee;overflow:hidden}.date[aria-pressed=true]{outline:2px solid #173a5e;outline-offset:-2px}.event{width:100%;background:#e1edf9;color:#143a5e;border-radius:4px;padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.8rem}.clash{background:#fce4df;color:#872e22}.conflict,.course{border-top:1px solid #dce3ed;margin-top:9px;padding-top:9px}.course h3{font-size:1rem;margin:0}.course label{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:.9rem}.course .actions{margin-top:8px}.course button{padding:4px 8px;font-size:.88rem}#dayDetail,.foot{margin-top:12px}.foot{margin-bottom:22px}dialog{width:min(520px,95vw);border:1px solid #bccadd;border-radius:12px;padding:22px}dialog::backdrop{background:#10233899}form{display:grid;gap:10px}form label{display:grid;gap:4px}input:not([type=checkbox]){font:inherit;padding:7px;min-width:0;border:1px solid #a9b8ca;border-radius:5px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#weekdays label{display:flex}#error{color:#872e22}@media(max-width:860px){.layout{grid-template-columns:1fr}}@media(max-width:480px){.wrap{padding-inline:10px}.panel{padding:8px}.date{min-height:56px}.event{font-size:.7rem;padding-inline:1px}}
+</style>
+
+<header><div class="wrap"><p>HKS STUDENT PROJECT</p><h1>January Course Planner</h1><p>Compare class times and track cross-registration steps in one place.</p></div></header>
+<main class="wrap">
+<div class="toolbar"><div><h2>Your schedule</h2><p>Try the sample schedule or add your own courses. Changes stay in this browser.</p></div><div class="actions"><button id="sample" type="button">Load sample</button><button id="add" type="button" class="primary">Add course</button></div></div>
+<div class="layout"><section class="panel" aria-label="Calendar"><nav><button id="prev" aria-label="Previous month">‹</button><h2 id="month"></h2><button id="next" aria-label="Next month">›</button></nav><div id="calendar" class="calendar"></div><p id="dayDetail" aria-live="polite"></p></section>
+<aside><section class="panel"><h2>Schedule conflicts</h2><div id="conflicts" aria-live="polite"></div></section><section class="panel"><h2>Courses and approvals</h2><div id="courses"></div></section></aside></div>
+<p class="foot">Sample courses and times are illustrative. Confirm schedules and requirements with the schools. Times are Eastern.</p>
+</main>
+<dialog><form id="courseForm"><h2 id="formTitle">Add course</h2>
+<label>Course name <input name="title" required maxlength="65"></label>
+<label>School <input name="school" required maxlength="35" placeholder="e.g. HKS or MIT"></label>
+<div class="fields"><label>First date <input type="date" name="start" required></label><label>Last date <input type="date" name="end" required></label><label>Start time <input type="time" name="from" required></label><label>End time <input type="time" name="to" required></label></div>
+<fieldset><legend>Meeting days within the date range</legend><div id="weekdays" class="actions"></div></fieldset>
+<p id="error" role="alert"></p>
+<div class="actions"><button id="cancel" type="button">Cancel</button><button class="primary">Save course</button></div>
+</form></dialog>
+<script>
+const el = id => document.getElementById(id);
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const approvals = ['Instructor permission received', 'Cross-registration submitted', 'Degree credit confirmed'];
+const key = 'january-planner-v1';
+const samples = [
+  ['Frontline Negotiation Lab', 'HKS', '2027-01-04', '2027-01-08', '09:00', '12:00'],
+  ['Leading with Data', 'HGSE', '2027-01-04', '2027-01-08', '09:00', '16:00'],
+  ['Code for Policy', 'HKS', '2027-01-04', '2027-01-15', '16:00', '20:00']
+];
+let courses = [];
+try { courses = JSON.parse(localStorage.getItem(key) || '[]'); } catch {}
+let month = new Date(2027, 0, 1);
+let selected = '';
+let editing = null;
+const form = el('courseForm');
+const dialog = document.querySelector('dialog');
+
+function make(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function button(text, click) {
+  const node = make('button', text);
+  node.type = 'button';
+  node.onclick = click;
+  return node;
+}
+function dateKey(day) {
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+}
+function meetings(day) {
+  const date = dateKey(day);
+  return courses.filter(course => course.start <= date && date <= course.end && course.days.includes(day.getDay()))
+    .sort((a, b) => a.from.localeCompare(b.from));
+}
+function overlappingPairs(list) {
+  return list.flatMap((a, index) => list.slice(index + 1)
+    .filter(b => a.from < b.to && b.from < a.to).map(b => [a, b]));
+}
+function save() {
+  try { localStorage.setItem(key, JSON.stringify(courses)); } catch {}
+  render();
+}
+function render() {
+  el('month').textContent = month.toLocaleDateString('en-US', {month:'long', year:'numeric'});
+  const grid = el('calendar');
+  grid.replaceChildren(...weekdays.map(day => make('div', day, 'weekday')));
+  for (let i = 0; i < month.getDay(); i++) grid.append(make('span'));
+  const conflicts = el('conflicts');
+  conflicts.replaceChildren();
+  el('dayDetail').textContent = 'Select a day for meeting times.';
+  const groups = new Map();
+  for (const day = new Date(month); day.getMonth() === month.getMonth(); day.setDate(day.getDate() + 1)) {
+    const stamp = dateKey(day);
+    const label = day.toLocaleDateString('en-US', {month:'short', day:'numeric'});
+    const list = meetings(day);
+    const pairs = overlappingPairs(list);
+    const cell = button(String(day.getDate()), () => { selected = stamp; render(); });
+    cell.className = 'date';
+    cell.setAttribute('aria-label', label + ', ' + list.length + ' meetings' + (pairs.length ? ', schedule conflict' : ''));
+    cell.setAttribute('aria-pressed', String(stamp === selected));
+    for (const course of list) {
+      const hasClash = pairs.some(pair => pair.includes(course));
+      const event = make('span', course.title, hasClash ? 'event clash' : 'event');
+      event.title = course.title + ' · ' + course.from + '–' + course.to;
+      cell.append(event);
+    }
+    grid.append(cell);
+    if (stamp === selected) {
+      el('dayDetail').textContent = label + ' · ' + (list.map(c => c.from + '–' + c.to + ' ' + c.title).join(' | ') || 'No meetings');
+    }
+    for (const [a,b] of pairs) {
+      const key = JSON.stringify([a.id,b.id].sort());
+      if (!groups.has(key)) groups.set(key, {a,b,dates:[]});
+      groups.get(key).dates.push(label);
+    }
+  }
+  for (const {a,b,dates} of groups.values()) {
+    const from = a.from > b.from ? a.from : b.from;
+    const to = a.to < b.to ? a.to : b.to;
+    const card = make('div', '', 'conflict');
+    card.append(make('strong', a.title + ' + ' + b.title), make('p', from + '–' + to + ' · ' + dates.join(', ')));
+    conflicts.append(card);
+  }
+  if (!groups.size) conflicts.textContent = 'No overlapping class meetings this month.';
+  const roster = el('courses');
+  roster.replaceChildren();
+  if (!courses.length) roster.textContent = 'No courses yet.';
+  for (const course of courses) {
+    const card = make('article', '', 'course');
+    card.append(make('h3', course.title), make('p', course.school + ' · ' + course.from + '–' + course.to));
+    approvals.forEach((label, i) => {
+      const row = make('label');
+      const box = make('input');
+      box.type = 'checkbox';
+      box.checked = Boolean(course.approvals[i]);
+      box.onchange = () => {
+        course.approvals[i] = box.checked;
+        try { localStorage.setItem(key, JSON.stringify(courses)); } catch {}
+      };
+      row.append(box, label);
+      card.append(row);
+    });
+    const actions = make('div', '', 'actions');
+    actions.append(button('Edit', () => openForm(course)), button('Remove', () => {
+      courses = courses.filter(item => item.id !== course.id);
+      save();
+    }));
+    card.append(actions);
+    roster.append(card);
+  }
+}
+
+weekdays.forEach((day,i) => {
+  const label = make('label');
+  const input = make('input');
+  input.type = 'checkbox';
+  input.name = 'days';
+  input.value = i;
+  label.append(input, day);
+  el('weekdays').append(label);
+});
+function openForm(course) {
+  editing = course;
+  form.reset();
+  el('error').textContent = '';
+  el('formTitle').textContent = course ? 'Edit course' : 'Add course';
+  for (const name of ['title','school','start','end','from','to']) {
+    form.elements.namedItem(name).value = course?.[name] || '';
+  }
+  for (const box of form.querySelectorAll('[name=days]')) box.checked = (course?.days || [1,2,3,4,5]).includes(Number(box.value));
+  dialog.showModal();
+}
+form.onsubmit = event => {
+  event.preventDefault();
+  const data = new FormData(form);
+  const course = Object.fromEntries(data);
+  course.title = course.title.trim();
+  course.school = course.school.trim();
+  course.days = data.getAll('days').map(Number);
+  if (!course.title || !course.school || course.start > course.end || course.from >= course.to || !course.days.length) {
+    el('error').textContent = 'Enter a course and school, a valid date and time range, and a meeting day.';
+    return;
+  }
+  const first = new Date(course.start + 'T12:00:00');
+  const candidate = new Date(first);
+  for (let i = 0; i < 7 && !course.days.includes(candidate.getDay()); i++) candidate.setDate(candidate.getDate() + 1);
+  if (dateKey(candidate) > course.end) {
+    el('error').textContent = 'Choose a meeting day that occurs within the date range.';
+    return;
+  }
+  course.id = editing?.id || crypto.randomUUID();
+  course.approvals = editing?.approvals || [];
+  courses = editing ? courses.map(item => item.id === editing.id ? course : item) : [...courses, course];
+  month = new Date(first.getFullYear(), first.getMonth(), 1);
+  selected = dateKey(candidate);
+  dialog.close();
+  save();
+};
+el('add').onclick = () => openForm(null);
+el('cancel').onclick = () => dialog.close();
+el('sample').onclick = () => {
+  samples.forEach(([title,school,start,end,from,to], i) => {
+    const id = 'sample-' + i;
+    if (!courses.some(course => course.id === id)) courses.push({id,title,school,start,end,from,to,days:[1,2,3,4,5],approvals:[]});
+  });
+  month = new Date(2027, 0, 1);
+  selected = '2027-01-04';
+  save();
+};
+function navigate(offset) {
+  month = new Date(month.getFullYear(), month.getMonth() + offset, 1);
+  selected = '';
+  render();
+}
+el('prev').onclick = () => navigate(-1);
+el('next').onclick = () => navigate(1);
+render();
+</script>
+</html>
